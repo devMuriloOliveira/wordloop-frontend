@@ -1,15 +1,18 @@
 <script setup>
-import { ref, computed, onMounted } from 'vue'
+import { ref, computed } from 'vue'
 import { RouterLink } from 'vue-router'
 
 import api from '../services/api'
 
+const QUESTION_OPTIONS = [10, 20, 30]
+
+const phase = ref('setup')
+const questionLimit = ref(10)
 const questions = ref([])
 const currentIndex = ref(0)
 const selectedAnswer = ref('')
 const score = ref(0)
-const finished = ref(false)
-const loading = ref(true)
+const wrongAnswers = ref([])
 const errorMessage = ref('')
 const isLocked = ref(false)
 
@@ -26,37 +29,42 @@ const scorePercent = computed(() => {
 })
 
 const resultMessage = computed(() => {
-  const total = questions.value.length
   if (scorePercent.value === 100) return 'Perfeito! Você mandou muito bem.'
   if (scorePercent.value >= 70) return 'Ótimo resultado! Continue praticando.'
   if (scorePercent.value >= 40) return 'Bom começo. Revise as palavras e tente de novo.'
   return 'Não desanime — refaça o quiz para fixar o vocabulário.'
 })
 
-function authHeaders() {
-  const token = localStorage.getItem('token')
-  return { Authorization: `Bearer ${token}` }
+async function recordAnswer(wordId, isCorrect) {
+  try {
+    await api.post('/quiz/answer', { wordId, isCorrect })
+  } catch {
+    // não bloqueia o fluxo do quiz se o registro falhar
+  }
 }
 
-async function loadQuiz() {
-  loading.value = true
+async function startQuiz() {
+  phase.value = 'loading'
   errorMessage.value = ''
 
   try {
-    const response = await api.get('/quiz', { headers: authHeaders() })
+    const response = await api.get('/quiz', {
+      params: { limit: questionLimit.value },
+    })
+
     questions.value = response.data
     currentIndex.value = 0
     selectedAnswer.value = ''
     score.value = 0
-    finished.value = false
+    wrongAnswers.value = []
     isLocked.value = false
+    phase.value = 'playing'
   } catch (error) {
     questions.value = []
     errorMessage.value =
       error.response?.data?.error ||
       'Não foi possível carregar o quiz. Tente novamente.'
-  } finally {
-    loading.value = false
+    phase.value = 'error'
   }
 }
 
@@ -83,9 +91,18 @@ function answerQuestion(option) {
   selectedAnswer.value = option
   isLocked.value = true
 
-  if (option === currentQuestion.value.correctAnswer) {
+  const isCorrect = option === currentQuestion.value.correctAnswer
+  if (isCorrect) {
     score.value++
+  } else {
+    wrongAnswers.value.push({
+      englishWord: currentQuestion.value.englishWord,
+      correctAnswer: currentQuestion.value.correctAnswer,
+      selectedAnswer: option,
+    })
   }
+
+  recordAnswer(currentQuestion.value.id, isCorrect)
 
   setTimeout(() => {
     selectedAnswer.value = ''
@@ -94,18 +111,17 @@ function answerQuestion(option) {
     if (currentIndex.value + 1 < questions.value.length) {
       currentIndex.value++
     } else {
-      finished.value = true
+      phase.value = 'finished'
     }
   }, 900)
 }
 
-function restartQuiz() {
-  loadQuiz()
+function backToSetup() {
+  phase.value = 'setup'
+  questions.value = []
+  wrongAnswers.value = []
+  score.value = 0
 }
-
-onMounted(() => {
-  loadQuiz()
-})
 </script>
 
 <template>
@@ -119,7 +135,34 @@ onMounted(() => {
         </p>
       </header>
 
-      <div v-if="loading" class="quiz-card card card--padded quiz-card--centered">
+      <div v-if="phase === 'setup'" class="quiz-card card card--padded">
+        <div class="setup-block">
+          <div class="setup-block__header">
+            <span class="setup-block__icon" aria-hidden="true">🎯</span>
+            <div>
+              <p class="setup-block__label">Revisão inteligente</p>
+              <p class="setup-block__hint">
+                Palavras que você mais erra aparecem com prioridade no quiz.
+              </p>
+            </div>
+          </div>
+
+          <div class="wl-field">
+            <label class="wl-label" for="quiz-limit">Quantidade de perguntas</label>
+            <select id="quiz-limit" v-model="questionLimit" class="wl-input setup-block__select">
+              <option v-for="option in QUESTION_OPTIONS" :key="option" :value="option">
+                {{ option }} perguntas
+              </option>
+            </select>
+          </div>
+
+          <button type="button" class="btn btn--primary setup-block__start" @click="startQuiz">
+            Iniciar quiz
+          </button>
+        </div>
+      </div>
+
+      <div v-else-if="phase === 'loading'" class="quiz-card card card--padded quiz-card--centered">
         <div class="quiz-loading">
           <span class="quiz-loading__dot" />
           <span class="quiz-loading__dot" />
@@ -128,18 +171,18 @@ onMounted(() => {
         <p class="status-text">Carregando perguntas...</p>
       </div>
 
-      <div v-else-if="errorMessage" class="quiz-card card card--padded quiz-card--centered">
+      <div v-else-if="phase === 'error'" class="quiz-card card card--padded quiz-card--centered">
         <div class="empty-state">
           <span class="empty-state__icon" aria-hidden="true">📖</span>
           <p>{{ errorMessage }}</p>
           <div class="empty-actions">
             <RouterLink to="/dashboard" class="btn btn--primary">Ir para o dashboard</RouterLink>
-            <button type="button" class="btn btn--secondary" @click="loadQuiz">Tentar novamente</button>
+            <button type="button" class="btn btn--secondary" @click="startQuiz">Tentar novamente</button>
           </div>
         </div>
       </div>
 
-      <div v-else-if="questions.length && !finished" class="quiz-card card card--padded">
+      <div v-else-if="phase === 'playing'" class="quiz-card card card--padded">
         <div class="quiz-meta">
           <span class="quiz-meta__badge">Pergunta {{ currentIndex + 1 }}/{{ questions.length }}</span>
           <span class="quiz-meta__score">✓ {{ score }} acertos</span>
@@ -183,13 +226,25 @@ onMounted(() => {
         </div>
       </div>
 
-      <div v-else-if="finished" class="quiz-card card card--padded quiz-card--centered result-card">
+      <div v-else-if="phase === 'finished'" class="quiz-card card card--padded quiz-card--centered result-card">
         <span class="result-emoji" aria-hidden="true">🎉</span>
         <h2>Quiz finalizado!</h2>
         <p class="result-score">
           Você acertou <strong>{{ score }}</strong> de <strong>{{ questions.length }}</strong>
           ({{ scorePercent }}%)
         </p>
+
+        <div class="result-stats">
+          <div class="result-stat result-stat--ok">
+            <span class="result-stat__value">{{ score }}</span>
+            <span class="result-stat__label">Acertos</span>
+          </div>
+          <div class="result-stat result-stat--bad">
+            <span class="result-stat__value">{{ wrongAnswers.length }}</span>
+            <span class="result-stat__label">Erros</span>
+          </div>
+        </div>
+
         <div class="result-ring" :style="{ '--pct': scorePercent }">
           <svg viewBox="0 0 36 36" class="result-ring__svg">
             <path
@@ -204,9 +259,24 @@ onMounted(() => {
           </svg>
           <span class="result-ring__label">{{ scorePercent }}%</span>
         </div>
+
         <p class="result-message">{{ resultMessage }}</p>
+
+        <div v-if="wrongAnswers.length" class="wrong-words">
+          <h3 class="wrong-words__title">Palavras para revisar</h3>
+          <ul class="wrong-words__list">
+            <li v-for="(item, index) in wrongAnswers" :key="`${item.englishWord}-${index}`">
+              <strong>{{ item.englishWord }}</strong>
+              <span class="wrong-words__arrow">→</span>
+              <span>{{ item.correctAnswer }}</span>
+              <small>Você respondeu: {{ item.selectedAnswer }}</small>
+            </li>
+          </ul>
+        </div>
+
         <div class="empty-actions">
-          <button type="button" class="btn btn--primary" @click="restartQuiz">Refazer quiz</button>
+          <button type="button" class="btn btn--primary" @click="startQuiz">Refazer quiz</button>
+          <button type="button" class="btn btn--secondary" @click="backToSetup">Alterar quantidade</button>
           <RouterLink to="/dashboard" class="btn btn--secondary">Voltar ao dashboard</RouterLink>
         </div>
       </div>
@@ -221,6 +291,53 @@ onMounted(() => {
 
 .quiz-card--centered {
   text-align: center;
+}
+
+.setup-block__header {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.85rem;
+  margin-bottom: 1.25rem;
+}
+
+.setup-block__icon {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 2.75rem;
+  height: 2.75rem;
+  font-size: 1.35rem;
+  background: var(--wl-accent-soft);
+  border-radius: var(--wl-radius);
+  flex-shrink: 0;
+}
+
+.setup-block__label {
+  margin: 0 0 0.2rem;
+  font-size: 0.95rem;
+  font-weight: 700;
+}
+
+.setup-block__hint {
+  margin: 0;
+  font-size: 0.82rem;
+  color: var(--wl-text-muted);
+  line-height: 1.4;
+}
+
+.setup-block__select {
+  cursor: pointer;
+  appearance: none;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 12 12'%3E%3Cpath fill='%2364748b' d='M6 8L1 3h10z'/%3E%3C/svg%3E");
+  background-repeat: no-repeat;
+  background-position: right 0.85rem center;
+  padding-right: 2.25rem;
+}
+
+.setup-block__start {
+  width: 100%;
+  margin-top: 1rem;
+  height: 48px;
 }
 
 .quiz-loading {
@@ -458,6 +575,43 @@ onMounted(() => {
   color: var(--wl-primary);
 }
 
+.result-stats {
+  display: flex;
+  justify-content: center;
+  gap: 0.75rem;
+  margin-bottom: 1rem;
+}
+
+.result-stat {
+  min-width: 5.5rem;
+  padding: 0.65rem 0.85rem;
+  border-radius: var(--wl-radius);
+  border: 1px solid var(--wl-border);
+}
+
+.result-stat--ok {
+  background: var(--wl-success-soft);
+}
+
+.result-stat--bad {
+  background: var(--wl-danger-soft);
+}
+
+.result-stat__value {
+  display: block;
+  font-size: 1.35rem;
+  font-weight: 800;
+  line-height: 1.1;
+}
+
+.result-stat__label {
+  display: block;
+  margin-top: 0.15rem;
+  font-size: 0.75rem;
+  font-weight: 600;
+  color: var(--wl-text-muted);
+}
+
 .result-ring {
   position: relative;
   width: 100px;
@@ -500,5 +654,53 @@ onMounted(() => {
   margin: 0 0 1rem;
   color: var(--wl-text-muted);
   line-height: 1.5;
+}
+
+.wrong-words {
+  width: 100%;
+  margin-bottom: 1.25rem;
+  padding: 1rem;
+  text-align: left;
+  background: var(--wl-bg);
+  border: 1px solid var(--wl-border);
+  border-radius: var(--wl-radius-lg);
+}
+
+.wrong-words__title {
+  margin: 0 0 0.75rem;
+  font-size: 0.9rem;
+  font-weight: 700;
+}
+
+.wrong-words__list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: 0.65rem;
+}
+
+.wrong-words__list li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.35rem;
+  font-size: 0.9rem;
+  line-height: 1.4;
+}
+
+.wrong-words__list strong {
+  color: var(--wl-primary);
+}
+
+.wrong-words__arrow {
+  color: var(--wl-text-muted);
+}
+
+.wrong-words__list small {
+  width: 100%;
+  font-size: 0.78rem;
+  color: var(--wl-danger);
 }
 </style>
