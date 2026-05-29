@@ -3,6 +3,7 @@ import { ref, computed } from 'vue'
 import { RouterLink } from 'vue-router'
 
 import api from '../services/api'
+import { getApiErrorMessage } from '../services/practiceWords'
 
 const QUESTION_OPTIONS = [10, 20, 30]
 
@@ -61,9 +62,10 @@ async function startQuiz() {
     phase.value = 'playing'
   } catch (error) {
     questions.value = []
-    errorMessage.value =
-      error.response?.data?.error ||
-      'Não foi possível carregar o quiz. Tente novamente.'
+    errorMessage.value = getApiErrorMessage(
+      error,
+      'Não foi possível carregar o quiz. Tente novamente.',
+    )
     phase.value = 'error'
   }
 }

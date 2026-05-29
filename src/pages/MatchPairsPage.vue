@@ -3,6 +3,7 @@ import { ref, computed } from 'vue'
 import { RouterLink } from 'vue-router'
 
 import api from '../services/api'
+import { fetchPracticeWords, getApiErrorMessage } from '../services/practiceWords'
 
 const PAIR_OPTIONS = [10, 20, 30]
 
@@ -76,23 +77,23 @@ async function startGame() {
   resetGameState()
 
   try {
-    const response = await api.get('/match-pairs', {
-      params: { limit: selectedLimit.value },
-    })
+    const data = await fetchPracticeWords(selectedLimit.value)
 
-    if (response.data.length < 4) {
+    if (data.length < 4) {
       errorMessage.value = 'Cadastre pelo menos 4 palavras para jogar.'
       phase.value = 'error'
       return
     }
 
-    words.value = response.data
+    words.value = data
     visiblePairs.value = words.value.slice(0, Math.min(maxVisible, words.value.length))
     syncPortugueseColumn()
     phase.value = 'playing'
   } catch (error) {
-    errorMessage.value =
-      error.response?.data?.error || 'Não foi possível carregar as palavras. Tente novamente.'
+    errorMessage.value = getApiErrorMessage(
+      error,
+      'Não foi possível carregar as palavras. Tente novamente.',
+    )
     phase.value = 'error'
   }
 }
