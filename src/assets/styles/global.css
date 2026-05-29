@@ -486,3 +486,22 @@ textarea {
     width: 100%;
   }
 }
+
+.brand-logo {
+  display: block;
+  width: auto;
+  object-fit: contain;
+  border-radius: var(--wl-radius-sm);
+}
+
+.brand-logo--xs {
+  height: 1.125rem;
+}
+
+.brand-logo--sm {
+  height: 1.375rem;
+}
+
+.brand-logo--md {
+  height: 1.625rem;
+}

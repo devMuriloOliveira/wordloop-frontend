@@ -64,7 +64,9 @@ function onConfirmPasswordInput() {
       <div class="auth-card card">
         <div class="auth-card__header">
           <div class="auth-card__logo">
-            <span class="auth-card__logo-icon" aria-hidden="true">🌐</span>
+            <span class="auth-card__logo-icon" aria-hidden="true">
+              <img src="/logo.png" alt="" class="auth-card__logo-img" />
+            </span>
             <span>WordLoop</span>
           </div>
           <h1>Criar conta</h1>
@@ -318,8 +320,16 @@ function onConfirmPasswordInput() {
   justify-content: center;
   width: 2rem;
   height: 2rem;
-  font-size: 1rem;
   background: var(--wl-primary-soft);
+  border-radius: 8px;
+  overflow: hidden;
+  flex-shrink: 0;
+}
+
+.auth-card__logo-img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
   border-radius: 8px;
 }
 
